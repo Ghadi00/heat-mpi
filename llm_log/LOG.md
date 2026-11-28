@@ -10,3 +10,334 @@ complete conversation into a file in this folder, e.g.
 | Date | Team member | Tool / model | Topic | Transcript file |
 |---|---|---|---|---|
 | 2026-11-21 | Lynn | Claude (claude.ai), Claude Opus 5.5 | Windows/VirtualBox setup, Tailscale, SSH, hello-world and ping-pong programs | 2026-11-21_lynn_claude_cluster-setup.md |
+
+---
+
+## 2026-11-28 13:04 -- Rim -- Claude Code (VS Code extension), Claude Opus 5.5 (claude-opus-5-5)
+
+**Prompt (verbatim):**
+
+> i need you to explain  to me every part of this code
+
+**Files read:** Makefile, README.md, hosts*, all of src/, scripts/*.sh, scripts/*.py (headers and the model section of perf_analyze.py).
+
+**Files created or modified:** llm_log/LOG.md (this entry, lines 13-343). No code changed.
+
+**Full response:**
+
+# How the heat-mpi code works
+
+## 0. The problem being solved
+
+The program simulates heat spreading across a square metal plate, the unit square [0,1]×[0,1]. The equation is the 2D heat equation u_t = α(u_xx + u_yy).
+
+- **Grid.** The plate is cut into N intervals in each direction, so there are (N+1)×(N+1) nodes. The spacing is h = 1/N. Node (i, j) sits at x = i·h, y = j·h.
+- **Storage.** The grid is one flat `std::vector<double>` in row-major order. Node (i, j) is at index `j*W + i`, where W is the row length. Row j is the horizontal line y = y_j.
+- **Time stepping.** The scheme is explicit (forward Euler in time, 5-point stencil in space):
+
+  u_new(i,j) = u(i,j) + r·[u(i+1,j) + u(i-1,j) + u(i,j+1) + u(i,j-1) − 4u(i,j)],  with r = αΔt/h²
+
+- **Stability.** The scheme is only stable when r ≤ 1/4 (von Neumann analysis). Above that, errors grow without bound.
+- **Boundaries.** Edge nodes are fixed (Dirichlet boundary conditions) and never updated. Only the (N−1)² interior nodes change.
+
+The code solves this problem three ways that give identical results:
+- **serial**: one process.
+- **strips**: P processes, each owning a band of rows (1D decomposition).
+- **blocks**: P processes in a Px×Py grid, each owning a rectangle (2D decomposition).
+
+Every version produces **bit-for-bit identical** output. The scripts check this with `cmp`.
+
+---
+
+## 1. Build: `Makefile`
+
+- `MPICXX ?= mpicxx` uses the MPI compiler wrapper. It adds the MPI include paths and libraries.
+- Compiler flags:
+  - `-O3 -std=c++17`: full optimisation, C++17.
+  - **`-ffp-contract=off`** is the key flag. It forbids fused multiply-add instructions (FMA, which computes a·b+c with a single rounding). With FMA, some machines would round differently, and the parallel and serial results could differ in the last bit. Without it, every machine does exactly the same floating-point operations.
+  - `-Wall -Wextra`: extra warnings.
+  - `-DOMPI_SKIP_MPICXX`: skips Open MPI's old C++ bindings. The code uses the C API.
+- `HEAT_SRC` is every `.cpp` under `src/` except `hello.cpp` and `pingpong.cpp`. Those two are separate programs, each with its own `main`. They are linked into `build/heat`.
+- `$(BUILD)/obj/%.o: src/%.cpp` compiles each file into `build/obj/...`. `-MMD -MP` writes `.d` dependency files, and `-include $(HEAT_OBJ:.o=.d)` reads them back. The result: editing a header rebuilds exactly the files that include it.
+- `hello` and `pingpong` are each built straight from their single source file.
+- `make clean` deletes `build/`.
+
+---
+
+## 2. Entry point: `src/main.cpp`
+
+1. `MPI_Init` starts MPI. Every process (rank) runs this same `main`.
+2. `parse(argc, argv)` reads the command line into a `Params` struct.
+3. It computes the time step:
+   - **With `--steps n`:** dt = r·h², exactly the requested r.
+   - **With `--T`:** the goal is to land exactly on time T, so T/dt must be a whole number. The largest dt allowed is dt_max = r·h². It takes `steps = ceil(T/dt_max − 1e-9)` and then `dt = T/steps`. That dt is ≤ dt_max, so the r actually used can only be a little *smaller* than requested, which is still stable.
+   - The `−1e-9` handles rounding. If T/dt_max is mathematically exactly 1000 but comes out as 1000.0000000001, plain `ceil` would add an extra step for no reason.
+   - `r_used = dt/h²` is the value actually used, and it gets printed.
+4. It calls `run_serial`, `run_strips` or `run_blocks` depending on `--decomp`.
+5. `MPI_Finalize` shuts MPI down.
+
+---
+
+## 3. Command line: `src/cli-params/params.hpp` and `params.cpp`
+
+`Params` holds every option with its default: case "1", N = 64, r = 0.2, T = −1 (not set), steps = −1 (not set), no output file, decomp "serial", halo "shift".
+
+`parse` loops over the arguments:
+- The `val()` lambda reads the *next* argument as the option's value. It stops with an error if there isn't one.
+- The checks after the loop:
+  - lowercase `v` is accepted as `V`;
+  - the case must be 1, 2 or V;
+  - N ≥ 2, otherwise there is no interior;
+  - r > 0;
+  - **exactly one of `--T` and `--steps`**, tested as `(p.T > 0) == (p.steps >= 0)`. If both are given or neither, the two sides are equal and it's an error;
+  - `--halo` must be shift or pair;
+  - **r > 1/4 is refused** unless `--allow-unstable` is given. That flag exists so Task 6.7 can show the blow-up on purpose, as in `results/unstable.png`.
+
+Every rank parses the same command line, so they all detect the same error. That is why `die()` is used here (see section 9).
+
+---
+
+## 4. Core numerics: `src/core/`
+
+### `constants.hpp`
+- `kPi` is π.
+- `kRMax = 0.25` is the stability limit.
+
+### `initial.cpp`: `initial_value(case, i, j, N)`
+Returns the starting value of global node (i, j). This includes boundary nodes, which keep their value forever.
+- **Case 1:** all four edges are 1 (hot), the interior is 0.
+- **Case 2:** the bottom and top edges are 1 (including the corners), the left and right edges and the interior are 0.
+- **Case V** (verification): the edges are 0 and the interior is sin(πx)·sin(πy). This case has a known exact solution, u = sin(πx)sin(πy)·e^(−2π²t) (taking α = 1). That lets the code measure its own error.
+
+### `kernel.cpp`: `update_rows(uo, un, nrows, W, r)`
+This is the one function that does the physics. All three solvers call it.
+- It updates rows 1..nrows and columns 1..W−2 of `un` from `uo`.
+- Rows 0 and nrows+1, and columns 0 and W−1, are only *read*. They are the boundary or ghost cells.
+- `a = uo + j*W` points to the start of row j. So:
+  - `a[i±1]` are the left and right neighbours;
+  - `a[i+W]` is the neighbour above (the next row);
+  - `a[i−W]` is the neighbour below.
+- The formula is written in one fixed order: `a[i] + r*(a[i+1] + a[i-1] + a[i+W] + a[i-W] - 4.0*a[i])`. Every decomposition calls the same code on the same numbers in the same order. Together with `-ffp-contract=off`, that is why the results are bit-identical.
+
+### `partition.hpp`: how the interior is split among processes
+There are N−1 interior nodes in one direction, split into `parts` pieces:
+- `split_count(k)` = (N−1)/parts, plus 1 for the first (N−1) mod parts pieces;
+- `split_first(k)` is the global index of the first node piece k owns. It starts at 1, because node 0 is the boundary.
+
+Example: N = 8 gives 7 interior rows. With P = 3 they split as 3, 2, 2 rows:
+- rank 0 owns rows 1–3;
+- rank 1 owns rows 4–5;
+- rank 2 owns rows 6–7.
+
+---
+
+## 5. `src/solvers/serial.cpp`: the reference
+
+1. It refuses to run on more than one process.
+2. It allocates two (N+1)² arrays, `u_old` and `u_new`.
+3. It fills **both** arrays with the initial condition. The kernel never writes boundary nodes, so `u_new` must already hold the correct boundary values. Otherwise, after the first swap the boundary would be zeros.
+4. The time loop calls `update_rows(..., N-1, W, r)`. The whole grid is treated as one "strip" of N−1 interior rows, with rows 0 and N (the boundary) acting as its ghost rows. Then `std::swap(u_old, u_new)` swaps the two vectors' internal pointers, which costs nothing and copies no data. After the loop, the newest values are in `u_old`.
+5. Timing uses `MPI_Wtime()` around the loop only. In the serial version all the time is compute time (comm = 0).
+6. `--print` dumps the array (debugging).
+7. For case V, `error_sums` compares against the exact solution at time T = steps·dt.
+8. It prints the summary line and writes the field file if `--out` was given.
+
+---
+
+## 6. `src/solvers/strips.cpp`: 1D decomposition (Part 2)
+
+**The idea:** each rank owns a horizontal band of rows. To update its top row it needs the row just above, which belongs to the next rank. So each rank keeps **ghost rows**, copies of its neighbours' edge rows, and refreshes them every step. That refresh is the *halo exchange*.
+
+**Setup:**
+- `rank` is this process's number and `P` is the number of processes.
+- It checks that P ≤ N−1, so every rank owns at least one row.
+- Row layout:
+  - `nloc` = the number of rows this rank owns;
+  - `j0` = the global row of the first one;
+  - `jg = j0−1` = the global row of local row 0, the bottom ghost.
+- Neighbours:
+  - `up = rank+1` and `down = rank−1`;
+  - at the plate's edges the neighbour is `MPI_PROC_NULL`, a "nobody" rank. Sending to it does nothing, and receiving from it receives nothing and leaves the buffer as it was.
+- Local array: `(nloc + 2)` rows × `(N+1)` values. That is the owned rows plus a ghost row below and above. Every row is full width, boundary columns included.
+- Every local row is filled from `initial_value` at its global row `jg + l`. This includes the ghost rows, and it handles the boundary neatly:
+  - for rank 0, local row 0 *is* the plate's bottom edge (global row 0). Its neighbour is `MPI_PROC_NULL`, so it is never overwritten and keeps its boundary value;
+  - the same holds for the top ghost row of rank P−1.
+
+**The halo exchange (the `exchange` lambda)** uses `MPI_Sendrecv`. It sends one buffer and receives another in a single call, so two ranks that send to each other at the same time cannot deadlock. There are two variants:
+- **`shift` (default):**
+  1. Every rank sends its top owned row (`nloc`) **up** and receives its bottom ghost (row 0) **from below**.
+  2. Every rank sends its bottom owned row (1) **down** and receives its top ghost (`nloc+1`) **from above**.
+
+  All ranks take part in each step at the same moment, so the exchange costs about two message times whatever P is.
+- **`pair`:** this is the order in the project brief: first swap rows with the upper neighbour, then with the lower one. It is correct, but rank k's first call can only finish once rank k+1 has done its own "lower" swap. That happens in rank k+1's second call, which in turn waits on rank k+2, and so on. The exchanges ripple down from the top one after another, and the cost grows with P. The code keeps this variant to show the difference.
+- The tags (0, 1, 2) keep messages from different phases from being mixed up.
+
+**Time loop:** each step it exchanges halos on `u_old`, calls `update_rows` on the owned rows, and swaps. Separate timers add up the communication time (`comm`) and the compute time (`comp`). `MPI_Barrier` before the loop makes all ranks start their clocks together.
+
+**Timings:** the three `MPI_Reduce(... MPI_MAX ...)` calls send the *largest* time over all ranks to rank 0. A parallel step is only as fast as its slowest rank.
+
+**`--print`:** one more exchange refreshes the ghosts for display. Then each rank formats its rows and rank 0 prints them all in order.
+
+**Case V errors:** each rank adds up the error over the rows it owns. Rank 0 also counts global row 0 and rank P−1 counts row N, so exactly the same nodes as the serial version are counted. Then:
+- `MPI_MAX` combines the per-rank maximum errors;
+- `MPI_SUM` adds up the per-rank sums of squared errors.
+
+**Output (`--out`):** the owned rows are gathered on rank 0 with `MPI_Gatherv`, the variable-size version of gather.
+- Each rank's band is a contiguous run of full rows in the global grid. So the right place to put it is simply `displs[k] = split_first(k)*W`, and its size is `counts[k] = split_count(k)*W`.
+- Rank 0 fills rows 0 and N (the fixed boundary) itself.
+- Then it writes the file.
+
+---
+
+## 7. `src/solvers/blocks.cpp`: 2D decomposition (Part 3)
+
+**Process grid:**
+- `MPI_Dims_create(P, 2, dims)` picks the most square factorisation, for example 6 → 3×2 and 4 → 2×2. Here `dims[0] = Px` is the number of columns of processes (the x direction) and `dims[1] = Py` is the number of rows (y).
+- `MPI_Cart_create` builds a *Cartesian communicator* `cart` that knows this layout:
+  - `periods = {0,0}`: the grid does not wrap around, because the plate has edges;
+  - `reorder = 0`: ranks keep their original numbers.
+- `MPI_Cart_coords` gives this rank's position `(cx, cy)` in the grid.
+- `MPI_Cart_shift(cart, 0, 1, &left, &right)` finds the neighbours in x, and `MPI_Cart_shift(cart, 1, 1, &down, &up)` finds them in y. On the plate's edges they come back as `MPI_PROC_NULL`.
+
+**Local block:**
+- The same `split_count` and `split_first` are used in each direction:
+  - `nx` columns starting at `i0`;
+  - `ny` rows starting at `j0`.
+- The local array is `(ny+2) × (nx+2)`, with one ghost layer on all four sides. The local row length is `W = nx+2`.
+- Everything is filled from the initial condition, ghosts included. As in the strips version, ghosts on the plate's edge hold the boundary values and are never overwritten.
+
+**The column datatype:**
+- A row of the block is contiguous in memory: `nx` doubles in a row. A column is not: its values are `W` doubles apart.
+- `MPI_Type_vector(ny, 1, W, MPI_DOUBLE, &column)` describes "ny blocks of 1 double, W doubles apart". MPI can then send a column directly, with no manual copying into a buffer.
+- `MPI_Type_commit` makes the type usable. `MPI_Type_free` releases it at the end.
+
+**The exchange** is four shift-style `Sendrecv` calls: up, down, right, left.
+- The rows sent are columns 1..nx only.
+- The columns sent start at row 1.
+- **Corners are not exchanged.** The 5-point stencil never uses diagonal neighbours, so corner ghosts are never read.
+
+**The kernel is reused unchanged:** `update_rows(u_old, u_new, ny, W, r)` with W = nx+2 updates rows 1..ny and columns 1..nx. That is exactly the owned block. The same kernel is why the results are bit-identical.
+
+**Timing, print and errors:** these work as in the strips version.
+- The error range is extended to the plate's edge columns (for cx = 0 or Px−1) and edge rows (for cy = 0 or Py−1).
+- The summary line also prints `Px= Py=`.
+
+**Output:** a block is *not* contiguous in the global array, because each of its rows is only part of a global row. So:
+1. Each rank copies its owned `nx × ny` values into a contiguous buffer `mine_buf`.
+2. Rank 0 works out every rank's block size from its coordinates (`MPI_Cart_coords(cart, k, ...)`). It builds `counts` and `displs` and gathers all the buffers with `MPI_Gatherv`.
+3. Rank 0 puts each block back at the right place in the full (N+1)² grid, fills in the boundary nodes, and writes the file.
+
+Finally `MPI_Comm_free(&cart)` releases the Cartesian communicator.
+
+---
+
+## 8. Input/output: `src/io/`
+
+### `field_io.cpp`: `write_field`
+- The file is raw doubles with no header, (N+1)² values in row-major order. The Python scripts work out N from the file size.
+- The format is defined as little-endian. The `probe` trick stores the number 1 in 2 bytes and checks whether the first byte is 1. If it is, the machine is little-endian. If not, it stops, since byte swapping is not implemented.
+- `fwrite` writes everything in one go, and a short write is treated as an error.
+
+### `report.cpp`
+- **`format_rows`** turns a local array into readable text for `--print`:
+  - the rows are printed top first, so y goes up the page as on a plot;
+  - each row is labelled with its local index `l` and its global index `j`;
+  - ghost and boundary rows are tagged.
+- **`print_in_rank_order`**: if every rank called `printf`, the lines would come out jumbled. Instead:
+  1. every rank sends the *length* of its text to rank 0 (`MPI_Gather`);
+  2. rank 0 computes where each piece goes;
+  3. `MPI_Gatherv` collects all the characters;
+  4. rank 0 prints them in rank order.
+- **`print_summary`** prints the single `key=value` line, for example `decomp=strips P=4 N=512 steps=100 t_total=... t_comm=...`. The Python scripts parse this line. The `halo=` field is added for strips, the `Px= Py=` fields for blocks, and the `err_inf` and `err_2h` fields for case V.
+
+---
+
+## 9. Utilities: `src/utilities/`
+
+There are two ways to stop on an error:
+- **`die(msg)`** is for errors that *every* rank detects in the same way, such as a bad command line. Only rank 0 prints the message, so it appears once. Then *every* rank calls `MPI_Finalize` and exits cleanly.
+- **`fatal(msg)`** is for errors on *one* rank only, such as being unable to open the output file. The other ranks would wait forever for that rank, so it calls `MPI_Abort`, which kills the whole job.
+- Both are marked `[[noreturn]]`, which tells the compiler the function never returns.
+
+`timing.hpp` is a small struct `{total, comp, comm}`.
+
+---
+
+## 10. Verification: `src/verify/error_norms.cpp`
+
+`error_sums` loops over a range of *global* nodes (`ilo..ihi`, `jlo..jhi`):
+- It converts each global node to the local array using `i_of_local0` and `j_of_local0`, the global coordinates of local (0, 0).
+- It compares the value with the exact solution sin(πx)·sin(πy)·exp(−2π²T).
+- It keeps two numbers:
+  - **e_inf**, the largest absolute error;
+  - **e_sum2**, the sum of the squared errors.
+
+The callers then compute `err_2h = sqrt(h² · Σe²)`. That is the discrete L2 norm, which approximates the integral of the squared error over the plate.
+
+The scheme is second-order in space, so halving h should cut the error by about 4. `scripts/convergence.py` measures this rate (`p_obs` ≈ 2).
+
+---
+
+## 11. Stand-alone programs
+
+### `src/hello.cpp`
+Each rank prints its rank, the total number of ranks and the machine name (`MPI_Get_processor_name`). It checks that the cluster and Tailscale networking work. (`tools/hello.cpp` is an empty leftover file.)
+
+### `src/pingpong.cpp`: measures the network
+- It needs exactly 2 ranks.
+- First the two ranks exchange their host names, so the output records which pair was measured.
+- For message sizes m = 8, 16, 32, … up to 16 MiB (doubling each time):
+  - rank 0 **sends** m bytes and rank 1 **sends them back**. That is one round trip;
+  - two warm-up round trips estimate the time per trip. Rank 0 then chooses `reps` so that the size takes about `--budget` seconds, limited to between min and max reps;
+  - `MPI_Bcast` sends `reps` to rank 1 so both ranks run the same number of trips. Otherwise one rank would wait forever;
+  - each round trip is timed. Rank 0 prints a CSV line with the average, median and minimum round-trip time, the one-way time (half the average) and the bandwidth.
+- This data fits the model **t_msg(m) = t_s + m·t_w**:
+  - t_s is the latency, the fixed cost of any message;
+  - t_w is the time per byte, so 1/t_w is the bandwidth.
+
+---
+
+## 12. Scripts: `scripts/`
+
+| Script | What it does |
+|---|---|
+| `check_correctness.sh` | For each case (1, 2, V), each N (8, 17, 64, 101) and each P (1, 2, 3, 4, 6), it runs the serial version and then strips (both halo variants) and blocks. It compares the output files byte by byte with `cmp`, prints IDENTICAL or DIFFERENT and writes `results/correctness/<date>/summary.txt`. The values of N are chosen so that N−1 is sometimes divisible by P and sometimes not, which tests the uneven split. `CLUSTER=1` spreads the ranks over the VMs. The `trap` makes Ctrl+C stop the whole script rather than just the current `mpirun`. |
+| `run_pingpong.sh` | Runs ping-pong for each VM on its own (shared memory) and for every pair of VMs (TCP over Tailscale). For each pair it also runs `tailscale ping` to record whether the link is direct or goes through a DERP relay, which is much slower. |
+| `fit_pingpong.py` | For each pair it fits t_s as the mean one-way time of messages ≤ 1 KiB, and t_w as the least-squares slope over messages ≥ 1 MiB. It uses the *median* round trip so that a single Wi-Fi hiccup doesn't distort the fit. It writes `summary.md` and a plot. |
+| `convergence.py` | Runs case V for N = 16 to 256 at T = 0.05. It computes the observed order p = log2(E(h)/E(h/2)) and writes a table and a log-log plot. |
+| `plot_field.py` | Reads a `.bin` file, works out N from its size and draws a heat map. `--symmetric` uses a colour scale centred on 0, which is useful for showing the unstable run. |
+| `perf_run.py` | Runs the Part 4 experiments, each configuration `--reps` times, and appends every result straight to `runs.csv` so nothing is lost if it is stopped. **baseline** runs the serial version on each VM to measure how fast each machine is. **strong** keeps N fixed and increases P, with `--map-by node` (ranks spread round-robin over the VMs) and `--map-by slot` (each VM filled first). **weak** keeps the work per process fixed, so N grows with P. It supports `--resume`, a per-run timeout and `--dry-run`, never puts more processes on a VM than its slots, and logs `tailscale status`. |
+| `perf_analyze.py` | Takes the median and min/max of the repetitions. It computes speed-up S = T1/TP and efficiency E = S/P, and plots strong scaling, weak scaling and the communication share. It contains the **performance model** described in the next section. |
+
+### The performance model (in `perf_analyze.py`)
+The model predicts the time for one step. It first works out which VM each rank runs on, using the same placement rule as Open MPI. Then:
+- **compute** = the maximum over ranks of (that VM's time per node per step, from the baseline) × (the number of nodes the rank owns);
+- **strips communication** = 2 phases, each costing t_s + 8(N+1)·t_w, using the *slowest* neighbouring pair. Every rank waits for its own exchange, so the slowest pair decides;
+- **blocks communication** = 2 phases in y (if Py > 1) plus 2 phases in x (if Px > 1), using the row and column sizes;
+- t_s and t_w come from the ping-pong fit for *that specific pair of VMs*.
+
+It also predicts how a real cluster would perform, with 1 µs latency and 10 GB/s bandwidth. `dims_create` in Python copies `MPI_Dims_create` so the model uses the same Px×Py as the program.
+
+---
+
+## 13. The other files
+
+- **`hosts`, `hosts.example`, `hosts.all`**: hostfiles for `mpirun`. `heat-lynn slots=2` means "at most 2 processes on this VM", one per vCPU.
+- **`mpirun --mca oob_tcp_if_include tailscale0 --mca btl_tcp_if_include tailscale0 --mca btl tcp,self`**: this forces MPI to use the Tailscale network interface for both its control traffic and its data. Without it, MPI might try a local IP address that the other VMs cannot reach.
+- **`results/`**: the measured outputs: correctness logs, ping-pong CSVs, performance runs and analyses, plots.
+- **`CLAUDE.md` / `AGENTS.md`, `llm_log/`**: the course's rule that every LLM interaction must be logged.
+
+---
+
+## How the pieces fit (one step, 4 ranks, strips)
+
+```
+rank 3: [ghost ← from rank 2 ] [owned rows] [top boundary, never changes]
+rank 2: [ghost ← from rank 1 ] [owned rows] [ghost ← from rank 3]
+rank 1: [ghost ← from rank 0 ] [owned rows] [ghost ← from rank 2]
+rank 0: [bottom boundary     ] [owned rows] [ghost ← from rank 1]
+
+each step:  exchange (2 Sendrecv) → update_rows (same kernel as serial) → swap
+```
+
+The serial version is the same thing with P = 1: the boundary rows play the part of the ghosts and no exchange is needed. Blocks applies the same idea in both directions.
