@@ -341,3 +341,22 @@ each step:  exchange (2 Sendrecv) → update_rows (same kernel as serial) → sw
 ```
 
 The serial version is the same thing with P = 1: the boundary rows play the part of the ghosts and no exchange is needed. Blocks applies the same idea in both directions.
+
+---
+
+## 2026-11-28 13:19 -- Rim -- Claude Code (VS Code extension), Claude Opus 5.5 (claude-opus-5-5)
+
+**Prompt (verbatim):**
+
+> i want a very detailed explanation i want to understand every part of this code and what it does as well as the results
+
+**Files read:** all of src/, Makefile, scripts/, and the results: convergence/, correctness/*/ (summary, NOTE, NETWORK), pingpong/ (summary.md, NETWORK.md, path files, CSVs), perf/*/ (analysis/summary.md, info.txt, NETWORK.md, network.log, check500 runs.csv), debug_*.txt, hello_6procs.txt, and the PNG plots.
+
+**Files created or modified:**
+- llm_log/2026-11-28_rim_claude-code_explainer.html (new, all lines): the full response, a detailed explainer page of the code and the results. It was also published as a private claude.ai artifact.
+- llm_log/LOG.md (this entry, lines 344-362).
+No code changed.
+
+**Full response:** the explainer page is in llm_log/2026-11-28_rim_claude-code_explainer.html (the published page also embeds the PNG plots from results/). The chat reply was:
+
+> I wrote a detailed explainer page covering every source file (with the actual code snippets) and every result folder (with the plots and what the numbers mean). It is published as a private artifact; a copy of the page is saved in llm_log/. Key takeaways: the parallel code is bit-identical to the serial one in all 634 completed comparisons, the error falls as h^2 as theory predicts, and over the Tailscale/Wi-Fi network communication takes 90-99% of the time, so the only speed-up (about 1.7x) comes from two ranks on the same VM; the model predicts near-ideal speed-up on a real cluster.
