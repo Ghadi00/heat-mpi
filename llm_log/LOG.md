@@ -360,3 +360,16 @@ No code changed.
 **Full response:** the explainer page is in llm_log/2026-11-28_rim_claude-code_explainer.html (the published page also embeds the PNG plots from results/). The chat reply was:
 
 > I wrote a detailed explainer page covering every source file (with the actual code snippets) and every result folder (with the plots and what the numbers mean). It is published as a private artifact; a copy of the page is saved in llm_log/. Key takeaways: the parallel code is bit-identical to the serial one in all 634 completed comparisons, the error falls as h^2 as theory predicts, and over the Tailscale/Wi-Fi network communication takes 90-99% of the time, so the only speed-up (about 1.7x) comes from two ranks on the same VM; the model predicts near-ideal speed-up on a real cluster.
+
+---
+
+## 2026-11-28 14:05 -- Rim -- Claude Code (VS Code extension), Claude Opus 5.5 (claude-opus-5-5)
+
+**Prompt (verbatim, an artifact comment on the text "G = 1 − 8r." in the explainer page):**
+
+> comment how you explained this tome
+
+**Response (posted as a reply in the artifact comment thread, then the thread was resolved):**
+Where G = 1 − 8r comes from. (1) The update rule is u_new = u + r·(right + left + up + down − 4u). (2) The worst error pattern is a checkerboard: +e where i+j is even and −e where it is odd, so every node has the opposite sign from all four of its neighbours. (3) For a node holding +e: neighbour sum = −4e, minus 4u = −4e, bracket = −8e, so u_new = (1 − 8r)·e. The whole checkerboard is multiplied by G = 1 − 8r each step. (4) After n steps the error is Gⁿ·e, so stability needs |G| ≤ 1. (5) −1 ≤ 1 − 8r gives r ≤ 1/4. Examples: r = 0.2 → G = −0.6 (decays); r = 0.25 → G = −1 (flips sign, same size); r = 0.3 → G = −1.4 (grows 40 % per step, which gives the ±5000 checkerboard in unstable.png). The general von Neumann form is G = 1 − 4r·[sin²(kx·h/2) + sin²(ky·h/2)]. Its minimum is at kx·h = ky·h = π, which is the checkerboard, so if that wave is stable all the others are too.
+
+**Files created or modified:** llm_log/LOG.md (this entry, lines 363-375). No code changed.
