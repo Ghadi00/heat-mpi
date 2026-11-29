@@ -80,6 +80,14 @@ Helpers:
 
 See `CLAUDE.md` (also used as `AGENTS.md`) and the `llm_log/` folder.
 
+## Explanation of the code and results
+
+A walkthrough of every source file and every result in `results/`, with the plots:
+https://claude.ai/artifact/9wkUmATq82AvQ8cwt8Lcwv
+
+A copy is in `llm_log/2026-11-28_rim_claude-code_explainer.html` (open it in a
+web browser; this copy has no plots, they are in `results/`).
+
 ## Performance study (Part 4)
 
 Run on the VM listed first in `hosts`, after `git pull && make` on every VM:
