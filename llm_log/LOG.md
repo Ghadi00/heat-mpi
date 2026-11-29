@@ -12,6 +12,7 @@ complete conversation into a file in this folder, e.g.
 | 2026-11-21 | Lynn | Claude (claude.ai), Claude Opus 5.5 | Windows/VirtualBox setup, Tailscale, SSH, hello-world and ping-pong programs | 2026-11-21_lynn_claude_cluster-setup.md |
 | 2026-11-28 | Rim | Claude Code (VS Code), Claude Opus 5.5 | Explanation of the whole code and of the results; explainer page with plots: https://claude.ai/artifact/9wkUmATq82AvQ8cwt8Lcwv | 2026-11-28_rim_claude-code_explainer.html, and the dated entries below in this file |
 | 2026-11-23 to 2026-11-28 | Rim | Claude (claude.ai) | Four claude.ai chats: ping-pong usage and meaning, Parts 1 and 2 explained (plate, update rule, stability, MPI, heat.cpp walkthrough), review of the refactored code and blocks (Part 3) | 2026-11-29_rim_claude_project-chats-export.md |
+| 2026-11-21 to 2026-11-29 | Lynn | Claude (claude.ai), Claude Opus 5.5 | Full conversation (320 messages): cluster setup, ping-pong, solver, strips, blocks, correctness, Part 4 runs and analysis, report draft, demo script, LLM log | 2026-11-21_lynn_claude_cluster-setup.md |
 
 ---
 
@@ -483,3 +484,4 @@ Response: added an "Explanation of the code and results" section to README.md wi
 **Files created or modified:**
 - llm_log/2026-11-29_rim_claude_project-chats-export.md (new, all lines)
 - llm_log/LOG.md (line 14, new table row; this entry, lines 472-485)
+
