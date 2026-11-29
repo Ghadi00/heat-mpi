@@ -373,3 +373,41 @@ No code changed.
 Where G = 1 − 8r comes from. (1) The update rule is u_new = u + r·(right + left + up + down − 4u). (2) The worst error pattern is a checkerboard: +e where i+j is even and −e where it is odd, so every node has the opposite sign from all four of its neighbours. (3) For a node holding +e: neighbour sum = −4e, minus 4u = −4e, bracket = −8e, so u_new = (1 − 8r)·e. The whole checkerboard is multiplied by G = 1 − 8r each step. (4) After n steps the error is Gⁿ·e, so stability needs |G| ≤ 1. (5) −1 ≤ 1 − 8r gives r ≤ 1/4. Examples: r = 0.2 → G = −0.6 (decays); r = 0.25 → G = −1 (flips sign, same size); r = 0.3 → G = −1.4 (grows 40 % per step, which gives the ±5000 checkerboard in unstable.png). The general von Neumann form is G = 1 − 4r·[sin²(kx·h/2) + sin²(ky·h/2)]. Its minimum is at kx·h = ky·h = π, which is the checkerboard, so if that wave is stable all the others are too.
 
 **Files created or modified:** llm_log/LOG.md (this entry, lines 363-375). No code changed.
+
+---
+
+## 2026-11-29 22:22 -- Rim -- Claude Code (VS Code extension), Claude Opus 5.5 (claude-opus-5-5)
+
+Follow-up questions in the same session (no code changed).
+
+**Prompts (verbatim), each followed by a summary of the response:**
+
+> why am i ahead by 3 commits
+
+Response: the 3 local commits (3ce7acc, 67bdbe5, 8694a19) are the LLM-log commits made in this session. They are not pushed yet. Suggested `git pull --rebase` and then `git push`.
+
+> can you make the html file in lllm logs markdown
+
+Response: started to convert it; the user interrupted before any file was written. Nothing changed.
+
+> how can i open this file
+
+Response: open llm_log/2026-11-28_rim_claude-code_explainer.html in a web browser (Reveal in File Explorer and double-click, or `start <file>`). The local copy has no plots because its img/ folder exists only in the published page.
+
+> can you write a note to my dr so he knows how to opej i t
+
+> how can i give him access
+
+> i dont wanna do that just remove it
+
+> i put that anyone who has the link can open it how can my dr see it
+
+> his name is maroun ayli
+
+Response: drafted a short note to Dr. Maroun Ayli. It says where the page is (the published link and the copy in llm_log/), that the copy should be opened in a browser, and where the plots are (results/). Explained that only the user can change sharing, from the page's Share button. The user made the link viewable by anyone who has it, so the final note includes the link.
+
+> cant you add it to the repo
+
+Response: the page was already committed locally. This entry was logged and committed, then the branch was pulled with rebase and pushed to origin/main.
+
+**Files created or modified:** llm_log/LOG.md (this entry, lines 376-413).
