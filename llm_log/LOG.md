@@ -592,3 +592,12 @@ The way the solver is called is unchanged. Checked with a headless Edge screensh
 **Files created or modified:**
 - scripts/ui.py (lines 33-115, page template and styles; lines 180-222, results layout and empty state)
 - llm_log/LOG.md (this entry, lines 578-593)
+
+## 2026-11-30 12:20 -- Rim -- Claude Code (VS Code extension), Claude Opus 5.5 (claude-opus-5-5)
+
+**Prompt:** did ypu push on github?
+
+**Response:** yes. Checked with git fetch: the local main matches origin/main (https://github.com/Ghadi00/heat-mpi), and the latest commit there is 19cb2c1 "UI: nicer layout, button-style choices, result tiles". To get it on the VM, run `git pull` and restart `python3 scripts/ui.py`. Correction to the previous entry: its line range is lines 578-594, not 578-593.
+
+**Files created or modified:**
+- llm_log/LOG.md (this entry, lines 595-602)
