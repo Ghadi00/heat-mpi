@@ -654,3 +654,18 @@ Recommendation: leave the serial solver as it is. It is the reference baseline f
 
 **Files created or modified:**
 - llm_log/LOG.md (this entry, lines 632-656)
+
+## 2026-11-30 13:25 -- Rim -- Claude Code (VS Code extension), Claude Opus 5.5 (claude-opus-5-5)
+
+**Prompt:** cant we use openmp
+
+**Response:** (explanation only, no code changed) Yes, technically. Putting `#pragma omp parallel for` on the j loop in update_rows and compiling with -fopenmp works. Each node is computed only from the old array, so the results stay bit-identical. Problems for this project:
+1. Each VM has 2 vCPUs, so the gain is at most about 2x, and less in practice because the loop is memory bound.
+2. The serial run is the 1-core reference for speed-up S = T_serial / T_P. A 2-thread "serial" run would make every measured MPI speed-up look worse and would no longer match the brief's definition.
+3. update_rows is shared by strips and blocks. With MPI ranks already filling both slots on each VM (hosts: slots=2), adding threads oversubscribes the cores and slows things down, unless OMP_NUM_THREADS=1 is set or ranks are reduced (hybrid MPI+OpenMP, a different experiment).
+4. The course is about MPI. OpenMP would be an extra, not part of the required results.
+
+Option offered: make it opt-in, with `make OMP=1` adding -fopenmp and the pragma doing nothing otherwise, so the default build and all results stay unchanged and it can be shown as an extra experiment (serial with 1 thread vs 2 threads).
+
+**Files created or modified:**
+- llm_log/LOG.md (this entry, lines 657-671)
