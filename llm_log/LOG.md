@@ -485,3 +485,31 @@ Response: added an "Explanation of the code and results" section to README.md wi
 - llm_log/2026-11-29_rim_claude_project-chats-export.md (new, all lines)
 - llm_log/LOG.md (line 14, new table row; this entry, lines 472-485)
 
+## 2026-11-30 11:55 -- Rim -- Claude Code (VS Code extension), Claude Opus 5.5 (claude-opus-5-5)
+
+**Prompt:** why is it telling me everything is up to date but i havent pushed after adding the llm logs
+
+**Response:** it says everything is up to date because Claude already pushed it, right after adding the file; Rim does not need to push. GitHub's latest commit is 34cc6ed ("LLM log: Rim's claude.ai project chats (export)"), the same as the local one, so the new file and the updated LOG.md are both on GitHub. After each change in the conversation, Claude committed and ran `git pull --rebase` followed by `git push`, which is why VS Code no longer shows any commits waiting to be pushed.
+
+**Files created or modified:**
+- llm_log/LOG.md (this entry, lines 487-495)
+
+## 2026-11-30 12:02 -- Rim -- Claude Code (VS Code extension), Claude Opus 5.5 (claude-opus-5-5)
+
+**Prompt:** i want you to create a basic ui for me fast i want to be  aable to choose the case and all the parameteres
+
+**Response:** added scripts/ui.py, a small web page served by Python (standard library only). Run it on a VM after `make` with `python3 scripts/ui.py`, then open http://localhost:8080; from a laptop, first run `ssh -L 8080:localhost:8080 <vm>`. The form covers every solver option:
+- case 1, 2 or V
+- N and r
+- stop after a number of steps or at a final time T
+- decomposition serial, strips or blocks, and the halo order for strips
+- the number of processes
+- run on this VM or on the cluster (./hosts over Tailscale, map-by node or slot)
+- --allow-unstable
+
+Clicking Run shows the exact mpirun command, the output, the key=value summary as a table and a heat map of the final field (made with scripts/plot_field.py; it needs numpy and matplotlib). The command is built as an argument list with no shell, the inputs are checked, and the server listens on 127.0.0.1 only. Tested locally: the page renders, the commands for strips and blocks are correct, and bad input gives an error. Not yet tested on a VM with a built `build/heat`. Added one line about it to the README helpers.
+
+**Files created or modified:**
+- scripts/ui.py (new, lines 1-208)
+- README.md (lines 53-54, two new lines)
+- llm_log/LOG.md (this entry, lines 496-515)

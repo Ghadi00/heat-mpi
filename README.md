@@ -50,6 +50,8 @@ Helpers:
     scripts/check_correctness.sh              # serial vs strips and blocks, bit-for-bit (cmp), on this VM
     CLUSTER=1 scripts/check_correctness.sh    # the same across the VMs in ./hosts
     python3 scripts/plot_field.py u.bin       # heat map -> u.png
+    python3 scripts/ui.py                     # web form for all options -> http://localhost:8080
+                                              # (from a laptop: ssh -L 8080:localhost:8080 <vm>)
 
 ## The cluster
 
