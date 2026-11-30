@@ -629,3 +629,28 @@ Tested on the laptop with a stand-in for build/heat (numpy with the same 5-point
 
 **Files created or modified:**
 - llm_log/LOG.md (this entry, lines 623-630)
+
+## 2026-11-30 13:22 -- Rim -- Claude Code (VS Code extension), Claude Opus 5.5 (claude-opus-5-5)
+
+**Prompt:** how can we in the serial solver make it faster because the update function does 2 for loops which makes it N squared
+
+**Response:** (explanation only, no code changed; files read: src/core/kernel.cpp, src/core/kernel.hpp, src/solvers/serial.cpp, Makefile)
+
+1. N^2 per step cannot be avoided. There are (N-1)^2 interior nodes, and each one needs its new value every step. Two nested loops are not the cause: one flat loop over all nodes does the same amount of work. With a fixed final time T the cost is even N^4, because dt = r h^2 = r/N^2 means steps = T N^2 / r. That growth comes from the stability limit r <= 1/4 of the explicit scheme, not from the loops.
+2. The code is already written well for speed:
+   - the inner loop runs along a row (i), so memory is read in order
+   - std::swap swaps the two vectors in O(1), with no copy
+   - boundaries are set once
+   - -O3 already vectorises the inner loop (SSE2, 2 doubles at a time)
+   For large N the loop is limited by memory bandwidth rather than arithmetic.
+3. Ways to make it faster while keeping the explicit scheme and bit-identical results:
+   - `-march=native`: AVX2, 4 doubles at a time. The results stay identical because -ffp-contract=off still forbids fused multiply-adds. Gain about 1.0-1.5x, since the loop is memory bound.
+   - OpenMP threads on the j loop: identical results. But it uses more than one core, so the serial run would stop being a true 1-core baseline and the measured MPI speed-ups would be wrong.
+   - Rewriting the update as (1-4r)a + r(sum of 4 neighbours): one multiplication fewer, but different rounding, so the old results/ files would no longer match bit for bit.
+   - Temporal blocking (several steps on a tile that fits in cache): the biggest gain for large N, but complicated.
+4. Changes to the method itself: an implicit scheme (Crank-Nicolson or ADI, with tridiagonal solves) has no stability limit, so far fewer steps are needed. Or stop early once the plate reaches steady state. Both change what the brief asks for (the explicit scheme for a fixed T).
+
+Recommendation: leave the serial solver as it is. It is the reference baseline for the speed-ups. If anything, try `make CXXFLAGS="-O3 -march=native -std=c++17 -ffp-contract=off"`, time it, and check with scripts/check_correctness.sh that the results are still identical.
+
+**Files created or modified:**
+- llm_log/LOG.md (this entry, lines 632-656)
