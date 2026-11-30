@@ -539,3 +539,17 @@ Alternative: work directly in the VM's VirtualBox window and open http://localho
 
 **Files created or modified:**
 - llm_log/LOG.md (this entry, lines 525-539)
+
+## 2026-11-30 12:07 -- Rim -- Claude Code (VS Code extension), Claude Opus 5.5 (claude-opus-5-5)
+
+**Prompt:** (screenshot of the browser: "Failed to Load Page, ERR_CONNECTION_REFUSED (-102), URL: http://localhost:8080/")
+
+**Response:** checked the laptop:
+- Nothing is listening on port 8080, so the tunnel or the UI is not running.
+- Tailscale is not installed on the laptop, so `ssh ...@heat-rim` cannot work from there.
+- The laptop reaches the VM ("ubuntu server", running) through a VirtualBox port forward: localhost:2222 to the VM's port 22.
+
+The correct command is `ssh -p 2222 -L 8080:localhost:8080 <username>@127.0.0.1`. In that window, run `cd ~/heat-mpi && git pull && make && python3 scripts/ui.py`, keep the window open, and reload http://localhost:8080. Also correction to the previous entry: its line range is lines 525-541, not 525-539.
+
+**Files created or modified:**
+- llm_log/LOG.md (this entry, lines 542-555)
