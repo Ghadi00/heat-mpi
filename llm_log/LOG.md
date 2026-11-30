@@ -513,3 +513,12 @@ Clicking Run shows the exact mpirun command, the output, the key=value summary a
 - scripts/ui.py (new, lines 1-208)
 - README.md (lines 53-54, two new lines)
 - llm_log/LOG.md (this entry, lines 496-515)
+
+## 2026-11-30 12:04 -- Rim -- Claude Code (VS Code extension), Claude Opus 5.5 (claude-opus-5-5)
+
+**Prompt:** is it linked to my code?.
+
+**Response:** yes. The UI does no physics of its own; it runs the project's real solver. Clicking Run builds the same command a person would type: `mpirun ... build/heat --case ... --N ... --r ... --decomp ...`. `build/heat` is the program that `make` compiles from src/ (main.cpp, the serial, strips and blocks solvers, and the kernel). The output it shows is exactly what build/heat prints. The heat map comes from the project's scripts/plot_field.py, which reads the u.bin that build/heat writes with --out. So any change to src/ shows up in the UI after running `make` again, and the UI only works where build/heat has been built, which in practice means the VMs.
+
+**Files created or modified:**
+- llm_log/LOG.md (this entry, lines 516-524)
