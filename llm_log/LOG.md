@@ -575,3 +575,20 @@ The correct command is `ssh -p 2222 -L 8080:localhost:8080 <username>@127.0.0.1`
 
 **Files created or modified:**
 - llm_log/LOG.md (this entry, lines 569-577)
+
+## 2026-11-30 12:18 -- Rim -- Claude Code (VS Code extension), Claude Opus 5.5 (claude-opus-5-5)
+
+**Prompt:** make the ui prettier
+
+**Response:** restyled scripts/ui.py. It now has:
+- a warm "heat" colour theme with a gradient header
+- two cards side by side: Settings on the left, Results on the right (stacked on narrow screens)
+- the case, stop mode and run-on choices as clickable buttons, and the number fields side by side in pairs
+- a gradient "Run simulation" button that changes to "Running…" and disables itself while the solver runs
+- results shown as a finished or failed badge, then tiles for decomp, P, Px, Py, N, steps, dt, T, t_total, t_comp, t_comm, err_inf and err_2h, then the heat map, then the exact command and the program's output
+
+The way the solver is called is unchanged. Checked with a headless Edge screenshot using sample output (the page renders, and the tiles show the labels in their original case); the input checks still work. To see it on the VM: `git pull`, then restart `python3 scripts/ui.py` and reload the page.
+
+**Files created or modified:**
+- scripts/ui.py (lines 33-115, page template and styles; lines 180-222, results layout and empty state)
+- llm_log/LOG.md (this entry, lines 578-593)

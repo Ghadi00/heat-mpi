@@ -31,42 +31,88 @@ DEFAULTS = {"case": "2", "N": "256", "r": "0.2", "mode": "steps", "T": "0.05",
             "where": "local", "map": "node", "plot": "on", "unstable": ""}
 
 PAGE = """<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>heat-mpi runner</title>
 <style>
- body{{font-family:system-ui,sans-serif;max-width:980px;margin:24px auto;padding:0 16px;color:#222}}
- h1{{font-size:1.4em}} form{{display:grid;grid-template-columns:180px 1fr;gap:8px 16px;align-items:center;
- background:#f6f6f6;padding:16px;border-radius:8px}} label{{font-weight:600}}
- small{{color:#666;font-weight:normal}} input[type=text]{{width:140px}}
- button{{grid-column:2;width:120px;padding:8px;font-size:1em}}
- pre{{background:#111;color:#eee;padding:12px;border-radius:6px;overflow-x:auto;white-space:pre-wrap}}
- .err{{color:#b00}} img{{max-width:560px;border:1px solid #ddd}}
+ :root{{--bg:#f4f1ec;--card:#fff;--ink:#1d1b19;--muted:#77706a;--line:#e6e0d8;
+  --hot:#e4572e;--hot2:#f3a712;--code:#1e1b18}}
+ *{{box-sizing:border-box}}
+ body{{margin:0;font-family:"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink)}}
+ header{{background:linear-gradient(100deg,#2b1d16,#5a2a17 55%,var(--hot));color:#fff;padding:22px 32px}}
+ header h1{{margin:0;font-size:1.5em}}
+ header p{{margin:4px 0 0;opacity:.8;font-size:.92em}}
+ main{{display:grid;grid-template-columns:400px 1fr;gap:24px;padding:24px 32px;max-width:1400px;margin:auto}}
+ @media(max-width:900px){{main{{grid-template-columns:1fr}}}}
+ .card{{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px 22px;
+  box-shadow:0 1px 3px rgba(0,0,0,.04);min-width:0}}
+ .card h2{{margin:0 0 14px;font-size:1.05em}}
+ .field{{margin-bottom:16px}}
+ .lab{{display:block;font-size:.85em;font-weight:600;color:var(--muted);margin-bottom:6px}}
+ .lab small{{font-weight:400}}
+ .seg{{display:flex;flex-wrap:wrap;gap:6px}}
+ .seg input{{position:absolute;opacity:0}}
+ .seg label{{padding:7px 12px;border:1px solid var(--line);border-radius:8px;cursor:pointer;
+  font-size:.9em;background:#faf8f5;transition:.15s}}
+ .seg label:hover{{border-color:var(--hot2)}}
+ .seg input:checked+label{{background:var(--hot);border-color:var(--hot);color:#fff}}
+ .seg input:focus-visible+label{{outline:2px solid var(--hot2)}}
+ .row{{display:grid;grid-template-columns:1fr 1fr;gap:12px}}
+ input[type=text],select{{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;
+  font-size:.95em;background:#fff;font-family:inherit}}
+ input[type=text]:focus,select:focus{{outline:2px solid var(--hot2);border-color:transparent}}
+ .checks label{{display:block;font-size:.92em;margin:4px 0;cursor:pointer}}
+ .checks input{{accent-color:var(--hot)}}
+ button{{width:100%;padding:12px;border:0;border-radius:10px;font-size:1em;font-weight:600;color:#fff;
+  background:linear-gradient(90deg,var(--hot),var(--hot2));cursor:pointer}}
+ button:hover{{filter:brightness(1.05)}} button:disabled{{opacity:.6;cursor:wait}}
+ .tiles{{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:16px}}
+ .tile{{background:#faf8f5;border:1px solid var(--line);border-radius:10px;padding:10px 12px}}
+ .tile .k{{font-size:.8em;color:var(--muted);font-family:Consolas,monospace}}
+ .tile .v{{font-size:1.2em;font-weight:600;margin-top:2px;font-variant-numeric:tabular-nums}}
+ pre{{background:var(--code);color:#f1e9e1;padding:12px 14px;border-radius:10px;overflow-x:auto;
+  white-space:pre-wrap;font-size:.85em;margin:0 0 16px}}
+ h3{{font-size:.78em;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin:18px 0 8px}}
+ .badge{{display:inline-block;padding:3px 10px;border-radius:20px;font-size:.8em;font-weight:600}}
+ .ok{{background:#e3f4e8;color:#1f7a3a}} .bad{{background:#fde4e1;color:#b3261e}}
+ .err{{background:#fde4e1;color:#b3261e;padding:10px 14px;border-radius:10px}}
+ .empty{{color:var(--muted);text-align:center;padding:60px 20px}}
+ .heat img{{max-width:100%;border-radius:10px;border:1px solid var(--line)}}
 </style></head><body>
-<h1>heat-mpi runner</h1>
-<form method="post">
- <label>Case</label><div>
-  <label><input type="radio" name="case" value="1" {c1}> 1 (four hot edges)</label>
-  <label><input type="radio" name="case" value="2" {c2}> 2 (hot top and bottom)</label>
-  <label><input type="radio" name="case" value="V" {cV}> V (verification)</label></div>
- <label>N <small>intervals</small></label><input type="text" name="N" value="{N}">
- <label>r <small>&alpha;&Delta;t/h&sup2; &le; 0.25</small></label><input type="text" name="r" value="{r}">
- <label>Stop after</label><div>
-  <label><input type="radio" name="mode" value="steps" {msteps}> steps</label>
-  <input type="text" name="steps" value="{steps}">
-  <label><input type="radio" name="mode" value="T" {mT}> final time T</label>
-  <input type="text" name="T" value="{T}"></div>
- <label>Decomposition</label><select name="decomp">{decomp_opts}</select>
- <label>Halo order <small>strips only</small></label><select name="halo">{halo_opts}</select>
- <label>Processes <small>(not serial)</small></label><input type="text" name="np" value="{np}">
- <label>Run on</label><div>
-  <label><input type="radio" name="where" value="local" {wlocal}> this VM</label>
-  <label><input type="radio" name="where" value="cluster" {wcluster}> cluster (./hosts, Tailscale)</label>
-  &nbsp; map-by <select name="map">{map_opts}</select></div>
- <label>Options</label><div>
-  <label><input type="checkbox" name="plot" {plot}> show heat map</label>
-  <label><input type="checkbox" name="unstable" {unstable}> --allow-unstable</label></div>
- <button type="submit">Run</button>
+<header><h1>heat-mpi runner</h1>
+<p>2D heat diffusion &middot; explicit 5-point stencil &middot; serial, strips and blocks</p></header>
+<main>
+<form method="post" class="card"
+ onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Running…'">
+ <h2>Settings</h2>
+ <div class="field"><span class="lab">Case</span><div class="seg">
+  <input type="radio" id="c1" name="case" value="1" {c1}><label for="c1">1 &middot; four hot edges</label>
+  <input type="radio" id="c2" name="case" value="2" {c2}><label for="c2">2 &middot; hot top/bottom</label>
+  <input type="radio" id="cV" name="case" value="V" {cV}><label for="cV">V &middot; verification</label></div></div>
+ <div class="row">
+  <div class="field"><span class="lab">N <small>intervals</small></span><input type="text" name="N" value="{N}"></div>
+  <div class="field"><span class="lab">r <small>&alpha;&Delta;t/h&sup2; &le; 0.25</small></span><input type="text" name="r" value="{r}"></div></div>
+ <div class="field"><span class="lab">Stop after</span><div class="seg">
+  <input type="radio" id="ms" name="mode" value="steps" {msteps}><label for="ms">number of steps</label>
+  <input type="radio" id="mT" name="mode" value="T" {mT}><label for="mT">final time T</label></div></div>
+ <div class="row">
+  <div class="field"><span class="lab">Steps</span><input type="text" name="steps" value="{steps}"></div>
+  <div class="field"><span class="lab">T</span><input type="text" name="T" value="{T}"></div></div>
+ <div class="row">
+  <div class="field"><span class="lab">Decomposition</span><select name="decomp">{decomp_opts}</select></div>
+  <div class="field"><span class="lab">Halo <small>strips only</small></span><select name="halo">{halo_opts}</select></div></div>
+ <div class="row">
+  <div class="field"><span class="lab">Processes <small>not serial</small></span><input type="text" name="np" value="{np}"></div>
+  <div class="field"><span class="lab">Map-by <small>cluster</small></span><select name="map">{map_opts}</select></div></div>
+ <div class="field"><span class="lab">Run on</span><div class="seg">
+  <input type="radio" id="wl" name="where" value="local" {wlocal}><label for="wl">this VM</label>
+  <input type="radio" id="wc" name="where" value="cluster" {wcluster}><label for="wc">cluster (./hosts, Tailscale)</label></div></div>
+ <div class="field checks">
+  <label><input type="checkbox" name="plot" {plot}> Show heat map of the final field</label>
+  <label><input type="checkbox" name="unstable" {unstable}> Allow unstable r &gt; 0.25 (--allow-unstable)</label></div>
+ <button type="submit">Run simulation</button>
 </form>
-{result}
+<section class="card"><h2>Results</h2>{result}</section>
+</main>
 </body></html>"""
 
 
@@ -131,16 +177,23 @@ def run(f):
         return f'<p class="err">Invalid input: {esc(str(e))}</p>'
     if not os.path.exists(HEAT):
         return f'<p class="err">{esc(HEAT)} not found. Run <code>make</code> first.</p>'
-    parts = [f"<h2>Command</h2><pre>{esc(' '.join(cmd))}</pre>"]
+    parts = []
+    tail = [f"<h3>Command</h3><pre>{esc(' '.join(cmd))}</pre>"]
     try:
         p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=1800)
         text = p.stdout + (("\n" + p.stderr) if p.stderr.strip() else "")
-        parts.append(f"<h2>Output (exit code {p.returncode})</h2><pre>{esc(text)}</pre>")
+        parts.append('<p><span class="badge ok">finished</span></p>' if p.returncode == 0 else
+                     f'<p><span class="badge bad">failed, exit code {p.returncode}</span></p>')
+        tail.append(f"<h3>Program output</h3><pre>{esc(text)}</pre>")
         line = next((l for l in p.stdout.splitlines() if l.startswith("decomp=")), "")
         if line:
-            rows = "".join(f"<tr><td>{esc(k)}</td><td>{esc(v)}</td></tr>"
-                           for k, _, v in (kv.partition("=") for kv in line.split()))
-            parts.append(f"<table border=1 cellpadding=4>{rows}</table>")
+            kv = dict(x.partition("=")[::2] for x in line.split())
+            shown = ["decomp", "P", "Px", "Py", "N", "steps", "dt", "T",
+                     "t_total", "t_comp", "t_comm", "err_inf", "err_2h"]
+            parts.append('<div class="tiles">' + "".join(
+                f'<div class="tile"><div class="k">{esc(k)}</div>'
+                f'<div class="v">{esc(kv[k])}{" s" if k.startswith("t_") else ""}</div></div>'
+                for k in shown if k in kv) + "</div>")
         if out and p.returncode == 0 and os.path.exists(out):
             png = os.path.join(tmp, "u.png")
             title = f"case {f['case']}, N={f['N']}, {f['decomp']}"
@@ -149,20 +202,24 @@ def run(f):
                                capture_output=True, text=True)
             if q.returncode == 0 and os.path.exists(png):
                 b64 = base64.b64encode(open(png, "rb").read()).decode()
-                parts.append(f'<h2>Final field</h2><img src="data:image/png;base64,{b64}">')
+                parts.append(f'<h3>Final field</h3><div class="heat">'
+                             f'<img src="data:image/png;base64,{b64}"></div>')
             else:
-                parts.append(f'<p class="err">Heat map failed (numpy/matplotlib installed?)'
-                             f'<pre>{esc(q.stderr)}</pre></p>')
+                parts.append(f'<p class="err">Heat map failed (numpy/matplotlib installed?)</p>'
+                             f'<pre>{esc(q.stderr)}</pre>')
     except subprocess.TimeoutExpired:
         parts.append('<p class="err">Run stopped after 30 minutes.</p>')
     except FileNotFoundError as e:
         parts.append(f'<p class="err">{esc(str(e))} (is mpirun installed?)</p>')
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    return "".join(parts)
+    return "".join(parts + tail)
 
 
-def render(f, result=""):
+EMPTY = '<p class="empty">Choose the settings and click <b>Run simulation</b>.</p>'
+
+
+def render(f, result=EMPTY):
     chk = lambda cond: "checked" if cond else ""
     return PAGE.format(
         c1=chk(f["case"] == "1"), c2=chk(f["case"] == "2"), cV=chk(f["case"] == "V"),
