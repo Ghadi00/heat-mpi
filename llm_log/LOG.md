@@ -522,3 +522,20 @@ Clicking Run shows the exact mpirun command, the output, the key=value summary a
 
 **Files created or modified:**
 - llm_log/LOG.md (this entry, lines 516-524)
+
+## 2026-11-30 12:05 -- Rim -- Claude Code (VS Code extension), Claude Opus 5.5 (claude-opus-5-5)
+
+**Prompt:** okay how can i see it
+
+**Response:** step-by-step instructions:
+1. Start the VM (heat-rim) in VirtualBox.
+2. On the Windows laptop, open PowerShell and run `ssh -L 8080:localhost:8080 <user>@heat-rim`, using the Tailscale name and the usual VM username.
+3. In that SSH window, run `cd ~/heat-mpi`, then `git pull`, then `make`.
+4. Run `python3 scripts/ui.py`, which prints "open http://localhost:8080".
+5. On the laptop, open http://localhost:8080 in a browser, choose the options and click Run.
+6. Press Ctrl+C in the SSH window to stop.
+
+Alternative: work directly in the VM's VirtualBox window and open http://localhost:8080 in a browser inside the VM, if it has a desktop. If the heat map is missing, install the plotting libraries with `sudo apt install python3-numpy python3-matplotlib`. If port 8080 is busy, use `--port 9000` and change 8080 to 9000 in both places.
+
+**Files created or modified:**
+- llm_log/LOG.md (this entry, lines 525-539)
