@@ -669,3 +669,21 @@ Option offered: make it opt-in, with `make OMP=1` adding -fopenmp and the pragma
 
 **Files created or modified:**
 - llm_log/LOG.md (this entry, lines 657-671)
+
+## 2026-11-30 13:28 -- Rim -- Claude Code (VS Code extension), Claude Opus 5.5 (claude-opus-5-5)
+
+**Prompt:** but threads can run concurrently not truly parallel would this not
+
+**Response:** (explanation only, no code changed) Whether threads run truly in parallel depends on the number of cores, not on threads themselves.
+- Concurrent but not parallel: more threads than cores, so the OS takes turns on one core (time slicing). This is the case on 1 core, or in Python because of the GIL.
+- Truly parallel: OpenMP threads in C++ have no GIL, so with 2 cores the OS puts the 2 threads on different cores and they run at the same moment.
+
+So on a VM with 2 vCPUs and nothing else running, OpenMP with 2 threads is truly parallel: each thread updates half the rows at the same time. Three things limit the real gain:
+1. The two threads share one memory bus, and this loop is memory bound, so the speed-up is below 2x.
+2. vCPUs are scheduled by VirtualBox onto host cores and may be two hyperthreads of one physical core, which share its arithmetic units.
+3. If MPI already runs 2 ranks on the VM, 2 threads per rank means 4 threads on 2 cores. That is the time-sliced case, with no gain and extra overhead.
+
+This is the same reason MPI ranks on one VM give the only real speed-up measured in the project (P = 2 on the same VM, S of about 1.4-1.7, below 2 for the same memory-bandwidth reason).
+
+**Files created or modified:**
+- llm_log/LOG.md (this entry, lines 672-689)
