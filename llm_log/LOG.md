@@ -601,3 +601,22 @@ The way the solver is called is unchanged. Checked with a headless Edge screensh
 
 **Files created or modified:**
 - llm_log/LOG.md (this entry, lines 595-602)
+
+## 2026-11-30 13:16 -- Rim -- Claude Code (VS Code extension), Claude Opus 5.5 (claude-opus-5-5)
+
+**Prompt:** for the ui make it that i can drag a button and interact with the steps and time abd everything on the plate as i go ithout picking and having to press run
+
+**Response:** added a "Live plate" panel at the top of scripts/ui.py. It has:
+- buttons for the case (1, 2, V)
+- sliders for N (8-256), r (up to 0.25, or up to 0.5 with "allow unstable"), time t (0-0.2) and steps; the time and steps sliders stay in sync (t = steps * r / N^2)
+- Play and Pause, which advances the time by itself, and "Reset to t = 0"
+- a hover readout of x, y and u(x, y), and a colour bar (inferno for 0..1; blue-white-red when the values leave [0, 1], as in unstable runs)
+
+Every slider change calls a new /field endpoint. That endpoint runs the real build/heat (serial, --out to a temporary file; directly, or with `mpirun -np 1` if starting it directly fails) and returns the field as float32 data. The page draws it on a canvas, so nothing is computed in the browser, and only one run is in flight at a time, with the latest settings queued. The form below, renamed "Full run", is still there for big N, strips or blocks and cluster runs.
+
+Tested on the laptop with a stand-in for build/heat (numpy with the same 5-point update), served by the real ui.py server and screenshotted with headless Edge: the plate, sliders, colour bar and status render, and the endpoint rejects bad input. Not yet tested against the real build/heat on the VM. README line updated.
+
+**Files created or modified:**
+- scripts/ui.py (lines 22-24, imports; line 86, live panel placeholder; line 89, card title; lines 222-400, live_field() and the live panel HTML, CSS and JS; line 415, render(); lines 428-443, /field endpoint and quieter logging)
+- README.md (line 53)
+- llm_log/LOG.md (this entry, lines 604-625)

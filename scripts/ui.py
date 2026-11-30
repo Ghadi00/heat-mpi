@@ -19,7 +19,9 @@ import subprocess
 import sys
 import tempfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlparse
+import array
+import json
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HEAT = os.path.join(ROOT, "build", "heat")
@@ -81,9 +83,10 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8">
 <header><h1>heat-mpi runner</h1>
 <p>2D heat diffusion &middot; explicit 5-point stencil &middot; serial, strips and blocks</p></header>
 <main>
+{live}
 <form method="post" class="card"
  onsubmit="var b=this.querySelector('button');b.disabled=true;b.textContent='Running…'">
- <h2>Settings</h2>
+ <h2>Full run <small style="font-weight:400;color:var(--muted)">(any size, strips/blocks, cluster)</small></h2>
  <div class="field"><span class="lab">Case</span><div class="seg">
   <input type="radio" id="c1" name="case" value="1" {c1}><label for="c1">1 &middot; four hot edges</label>
   <input type="radio" id="c2" name="case" value="2" {c2}><label for="c2">2 &middot; hot top/bottom</label>
@@ -216,6 +219,185 @@ def run(f):
     return "".join(parts + tail)
 
 
+LIVE_CMD = None          # how build/heat starts on this machine: directly, or via mpirun -np 1
+
+
+def live_field(q):
+    """Run the real solver (serial) for the live plate and return the field."""
+    global LIVE_CMD
+    try:
+        case = q.get("case", "2")
+        if case not in ("1", "2", "V"):
+            raise ValueError("case must be 1, 2 or V")
+        N = int(q.get("N", "64"))
+        r = float(q.get("r", "0.2"))
+        steps = int(q.get("steps", "0"))
+        unstable = q.get("unstable") == "1"
+        if not 4 <= N <= 512:
+            raise ValueError("N must be between 4 and 512")
+        if not 0 <= steps <= 1000000:
+            raise ValueError("steps out of range")
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}
+    if not os.path.exists(HEAT):
+        return {"ok": False, "error": f"{HEAT} not found. Run make first."}
+    tmp = tempfile.mkdtemp(prefix="heatlive-")
+    out = os.path.join(tmp, "u.bin")
+    args = [HEAT, "--case", case, "--N", str(N), "--r", repr(r), "--steps", str(steps),
+            "--decomp", "serial", "--out", out] + (["--allow-unstable"] if unstable else [])
+    try:
+        tries = [LIVE_CMD] if LIVE_CMD is not None else [[], ["mpirun", "-np", "1"]]
+        for pre in tries:
+            p = subprocess.run(pre + args, cwd=ROOT, capture_output=True, text=True, timeout=120)
+            if p.returncode == 0 and os.path.exists(out):
+                LIVE_CMD = pre
+                break
+        else:
+            return {"ok": False, "error": (p.stderr or p.stdout).strip()[-600:]}
+        u = array.array("d")
+        with open(out, "rb") as fh:
+            u.frombytes(fh.read())
+        if sys.byteorder != "little":
+            u.byteswap()
+        f32 = array.array("f", u)
+        line = next((l for l in p.stdout.splitlines() if l.startswith("decomp=")), "")
+        return {"ok": True, "n1": N + 1, "line": line,
+                "data": base64.b64encode(f32.tobytes()).decode()}
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": "took longer than 2 minutes; use a smaller N or fewer steps"}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+LIVE = r"""
+<style>
+ .live{grid-column:1/-1}
+ .live h2 small{font-weight:400;color:var(--muted);font-size:.8em;margin-left:8px}
+ .livegrid{display:grid;grid-template-columns:auto 1fr;gap:28px;align-items:start}
+ @media(max-width:900px){.livegrid{grid-template-columns:1fr}}
+ .plate{display:flex;gap:10px;align-items:stretch}
+ #cv{width:min(62vw,500px);aspect-ratio:1;image-rendering:pixelated;border-radius:10px;
+  border:1px solid var(--line);background:#000;cursor:crosshair}
+ .cbar{display:flex;flex-direction:column;align-items:center;font-size:.75em;color:var(--muted);
+  font-family:Consolas,monospace}
+ #cgrad{flex:1;width:14px;border-radius:7px;margin:4px 0}
+ #hover{font-family:Consolas,monospace;font-size:.85em;color:var(--muted);margin-top:8px;min-height:1.2em}
+ .sl{margin-bottom:18px}
+ .sl .top{display:flex;justify-content:space-between;font-size:.88em;font-weight:600;color:var(--muted);
+  margin-bottom:4px}
+ .sl .top b{color:var(--ink);font-family:Consolas,monospace}
+ .sl input[type=range]{width:100%;accent-color:var(--hot)}
+ .btns{display:flex;gap:8px;margin:6px 0 14px}
+ .btns button{width:auto;padding:9px 18px}
+ .btns .ghost{background:#faf8f5;color:var(--ink);border:1px solid var(--line)}
+ #lstat{font-family:Consolas,monospace;font-size:.8em;color:var(--muted);word-break:break-all}
+ #lstat.e{color:#b3261e}
+</style>
+<section class="card live">
+ <h2>Live plate <small>drag a slider: the real build/heat (serial) runs again straight away</small></h2>
+ <div class="livegrid">
+  <div>
+   <div class="plate"><canvas id="cv" width="65" height="65"></canvas>
+    <div class="cbar"><span id="cmax">1</span><div id="cgrad"></div><span id="cmin">0</span></div></div>
+   <div id="hover">move the mouse over the plate to read u(x, y)</div>
+  </div>
+  <div>
+   <div class="field"><span class="lab">Case</span><div class="seg">
+    <input type="radio" id="l1" name="lcase" value="1"><label for="l1">1 &middot; four hot edges</label>
+    <input type="radio" id="l2" name="lcase" value="2" checked><label for="l2">2 &middot; hot top/bottom</label>
+    <input type="radio" id="lV" name="lcase" value="V"><label for="lV">V &middot; verification</label></div></div>
+   <div class="sl"><div class="top"><span>N (intervals)</span><b id="vN"></b></div>
+    <input type="range" id="sN" min="8" max="256" step="8" value="64"></div>
+   <div class="sl"><div class="top"><span>r = &alpha;&Delta;t/h&sup2;</span><b id="vr"></b></div>
+    <input type="range" id="sr" min="0.01" max="0.25" step="0.005" value="0.2"></div>
+   <div class="sl"><div class="top"><span>Time t</span><b id="vt"></b></div>
+    <input type="range" id="st" min="0" max="0.2" step="0.0005" value="0.02"></div>
+   <div class="sl"><div class="top"><span>Steps</span><b id="vs"></b></div>
+    <input type="range" id="ss" min="0" max="1000" step="1" value="0"></div>
+   <div class="checks field"><label><input type="checkbox" id="lu">
+    Allow unstable r up to 0.5 (watch it blow up)</label></div>
+   <div class="btns"><button type="button" id="play">&#9654; Play</button>
+    <button type="button" class="ghost" id="reset">Reset to t = 0</button></div>
+   <div id="lstat">starting&hellip;</div>
+  </div>
+ </div>
+</section>
+<script>
+(function(){
+ const $=id=>document.getElementById(id);
+ const cv=$("cv"), ctx=cv.getContext("2d");
+ const TMAX=0.2;
+ let steps=0, busy=false, pending=false, playing=false, last=null;
+ // colour maps
+ function lut(stops){const t=[];for(let k=0;k<256;k++){const x=k/255;let a=0;
+   while(a<stops.length-2&&x>stops[a+1][0])a++;const [x0,c0]=stops[a],[x1,c1]=stops[a+1];
+   const f=(x-x0)/(x1-x0);t.push(c0.map((v,i)=>Math.round(v+f*(c1[i]-v))));}return t;}
+ const INF=lut([[0,[0,0,4]],[.25,[87,16,110]],[.5,[188,55,84]],[.75,[249,142,9]],[1,[252,255,164]]]);
+ const DIV=lut([[0,[33,102,172]],[.5,[247,247,247]],[1,[178,24,43]]]);
+ const grad=t=>"linear-gradient(to top,"+[0,.25,.5,.75,1].map(x=>"rgb("+t[Math.round(x*255)]+")").join(",")+")";
+ const N=()=>+$("sN").value, R=()=>+$("sr").value;
+ const kase=()=>document.querySelector("input[name=lcase]:checked").value;
+ const dt=()=>R()/(N()*N());
+ function syncFromTime(){steps=Math.round(+$("st").value/dt());labels();}
+ function labels(){
+  const smax=Math.round(TMAX/dt());$("ss").max=smax;$("ss").value=steps;
+  $("st").value=Math.min(TMAX,steps*dt());
+  $("vN").textContent=N()+"  ("+(N()+1)+"² nodes)";$("vr").textContent=R().toFixed(3);
+  $("vt").textContent=(steps*dt()).toFixed(4);$("vs").textContent=steps+" / "+smax;
+ }
+ function request(){
+  if(busy){pending=true;return;}
+  busy=true;pending=false;
+  const q=new URLSearchParams({case:kase(),N:N(),r:R(),steps:steps,unstable:$("lu").checked?1:0});
+  const t0=performance.now();
+  fetch("/field?"+q).then(r=>r.json()).then(d=>{
+   if(!d.ok){$("lstat").className="e";$("lstat").textContent=d.error;playing=false;setPlay();return;}
+   draw(d);$("lstat").className="";
+   $("lstat").textContent=Math.round(performance.now()-t0)+" ms · "+d.line;
+  }).catch(e=>{$("lstat").className="e";$("lstat").textContent=String(e);playing=false;setPlay();})
+  .finally(()=>{busy=false;if(pending)request();else if(playing)setTimeout(advance,30);});
+ }
+ function draw(d){
+  const b=atob(d.data),bytes=new Uint8Array(b.length);for(let i=0;i<b.length;i++)bytes[i]=b.charCodeAt(i);
+  const u=new Float32Array(bytes.buffer),n=d.n1;last={u,n};
+  let lo=Infinity,hi=-Infinity;for(const v of u){if(v<lo)lo=v;if(v>hi)hi=v;}
+  const wild=!(lo>=-1e-9&&hi<=1+1e-9);
+  let map=INF,a=0,b2=1;
+  if(wild){const m=Math.max(Math.abs(lo),Math.abs(hi))||1;map=DIV;a=-m;b2=m;}
+  cv.width=n;cv.height=n;const img=ctx.createImageData(n,n);
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+   let v=u[j*n+i];let k=isFinite(v)?Math.round((v-a)/(b2-a)*255):255;k=k<0?0:k>255?255:k;
+   const c=map[k],p=((n-1-j)*n+i)*4;img.data[p]=c[0];img.data[p+1]=c[1];img.data[p+2]=c[2];img.data[p+3]=255;}
+  ctx.putImageData(img,0,0);
+  $("cgrad").style.background=grad(map);
+  $("cmax").textContent=+b2.toPrecision(3);$("cmin").textContent=+a.toPrecision(3);
+ }
+ cv.addEventListener("mousemove",e=>{if(!last)return;const n=last.n;
+  const i=Math.min(n-1,Math.floor(e.offsetX/cv.clientWidth*n));
+  const j=Math.min(n-1,n-1-Math.floor(e.offsetY/cv.clientHeight*n));
+  $("hover").textContent="x = "+(i/(n-1)).toFixed(3)+"   y = "+(j/(n-1)).toFixed(3)+"   u = "+last.u[j*n+i].toPrecision(5);});
+ function setPlay(){$("play").innerHTML=playing?"&#10074;&#10074; Pause":"&#9654; Play";}
+ function advance(){
+  const smax=Math.round(TMAX/dt());
+  if(steps>=smax){playing=false;setPlay();return;}
+  steps=Math.min(smax,steps+Math.max(1,Math.round(smax/120)));labels();request();
+ }
+ $("play").onclick=()=>{playing=!playing;setPlay();if(playing){
+   if(steps>=Math.round(TMAX/dt()))steps=0;advance();}};
+ $("reset").onclick=()=>{playing=false;setPlay();steps=0;labels();request();};
+ $("st").oninput=()=>{syncFromTime();request();};
+ $("ss").oninput=()=>{steps=+$("ss").value;labels();request();};
+ const keepTime=()=>{const t=+$("st").value;steps=Math.round(t/dt());labels();request();};
+ $("sN").oninput=keepTime;$("sr").oninput=keepTime;
+ $("lu").onchange=()=>{const t=+$("st").value;$("sr").max=$("lu").checked?0.5:0.25;
+   steps=Math.round(t/dt());labels();request();};
+ document.querySelectorAll("input[name=lcase]").forEach(x=>x.onchange=request);
+ syncFromTime();request();
+})();
+</script>
+"""
+
+
 EMPTY = '<p class="empty">Choose the settings and click <b>Run simulation</b>.</p>'
 
 
@@ -230,7 +412,7 @@ def render(f, result=EMPTY):
         halo_opts=options("halo", ["shift", "pair"], f["halo"]),
         map_opts=options("map", ["node", "slot"], f["map"]),
         wlocal=chk(f["where"] != "cluster"), wcluster=chk(f["where"] == "cluster"),
-        plot=chk(f["plot"]), unstable=chk(f["unstable"]), result=result)
+        plot=chk(f["plot"]), unstable=chk(f["unstable"]), result=result, live=LIVE)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -243,7 +425,21 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        url = urlparse(self.path)
+        if url.path == "/field":
+            q = {k: v[0] for k, v in parse_qs(url.query).items()}
+            data = json.dumps(live_field(q)).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         self.send_page(render(dict(DEFAULTS)))
+
+    def log_message(self, fmt, *args):              # keep the terminal quiet
+        if "/field" not in (args[0] if args else ""):
+            super().log_message(fmt, *args)
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length", 0))
