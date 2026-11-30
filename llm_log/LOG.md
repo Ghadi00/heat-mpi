@@ -566,3 +566,12 @@ The correct command is `ssh -p 2222 -L 8080:localhost:8080 <username>@127.0.0.1`
 
 **Files created or modified:**
 - llm_log/LOG.md (this entry, lines 556-567)
+
+## 2026-11-30 12:14 -- Rim -- Claude Code (VS Code extension), Claude Opus 5.5 (claude-opus-5-5)
+
+**Prompt:** (screenshot of the terminal: `ssh -p 2222 -L 8080:localhost:8080 mpi@127.0.0.1`, one wrong password, then logged in to `mpi@heat-rim:~$`)
+
+**Response:** the connection with port forwarding works. Next, in that window, run `cd ~/heat-mpi`, then `git pull`, then `make`, then `python3 scripts/ui.py`. When it prints "open http://localhost:8080", leave the window open and reload the page in the browser.
+
+**Files created or modified:**
+- llm_log/LOG.md (this entry, lines 569-577)
