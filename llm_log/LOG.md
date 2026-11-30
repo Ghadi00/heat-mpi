@@ -687,3 +687,16 @@ This is the same reason MPI ranks on one VM give the only real speed-up measured
 
 **Files created or modified:**
 - llm_log/LOG.md (this entry, lines 672-689)
+
+## 2026-11-30 13:30 -- Rim -- Claude Code (VS Code extension), Claude Opus 5.5 (claude-opus-5-5)
+
+**Prompt:** does omp run them parallerly or concurrently
+
+**Response:** (explanation only, no code changed) OpenMP itself only creates the threads; they are ordinary OS threads (pthreads on Linux), and the OS scheduler decides where they run.
+- By default OpenMP starts one thread per available CPU (OMP_NUM_THREADS defaults to the core count, 2 on a VM), and `parallel for` splits the loop between them. With free cores, that is truly parallel: one thread per core at the same instant.
+- It turns into concurrent (taking turns) only with more threads than free cores, for example OMP_NUM_THREADS=4 on 2 vCPUs, or 2 MPI ranks times 2 threads on one VM.
+
+How to check on the VM: run with `OMP_NUM_THREADS=2` and look at `top`. Parallel shows about 200% CPU for the process; concurrent on one core shows at most 100%. `OMP_PROC_BIND=true` pins each thread to its own core, and `OMP_DISPLAY_ENV=true` prints the settings OpenMP used.
+
+**Files created or modified:**
+- llm_log/LOG.md (this entry, lines 690-702)
