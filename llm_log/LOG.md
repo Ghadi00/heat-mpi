@@ -553,3 +553,16 @@ The correct command is `ssh -p 2222 -L 8080:localhost:8080 <username>@127.0.0.1`
 
 **Files created or modified:**
 - llm_log/LOG.md (this entry, lines 542-555)
+
+## 2026-11-30 12:09 -- Rim -- Claude Code (VS Code extension), Claude Opus 5.5 (claude-opus-5-5)
+
+**Prompt:** i already did ssh -2222 mpi@127.0.0.1
+
+**Response:** a plain SSH login only opens a terminal; it does not connect the laptop's port 8080 to the VM, so the browser still finds nothing. The `-L 8080:localhost:8080` part creates that connection. Steps:
+1. Stop the UI with Ctrl+C if it is running, and type `exit`.
+2. Reconnect with `ssh -p 2222 -L 8080:localhost:8080 mpi@127.0.0.1`.
+3. Run `cd ~/heat-mpi && git pull && make && python3 scripts/ui.py`.
+4. Keep the window open and reload http://localhost:8080.
+
+**Files created or modified:**
+- llm_log/LOG.md (this entry, lines 556-567)
